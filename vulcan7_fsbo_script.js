@@ -102,7 +102,7 @@ if (!EMAIL || !PASSWORD || !GHL_TOKEN || !GHL_LOCATION_ID) {
 }
 
 // Destination folder. It must already exist in Vulcan7, the script only moves into it.
-const folderName = process.env.FOLDER_NAME || "FSBO Moved to GHL";
+const folderName = process.env.FOLDER_NAME || "Moved to GHL";
 
 // "$249,900" -> 249900. Returns null when the text has no readable number.
 function parsePrice(text) {
@@ -350,7 +350,34 @@ const selectFolderInPage = (targetFolderName) => {
   }
 
   const matches = items.filter((el) => titleOf(el) === target);
-  if (matches.length === 0) return { status: "missing" };
+  if (matches.length === 0) {
+    // Fallback for a changed menu layout: look for any showing element, inside a dropdown or a
+    // floating panel, whose text is exactly the folder name. The folder list in the left sidebar
+    // is skipped because it is not floating and would only open the folder.
+    const showing = (el) => el.getClientRects().length > 0;
+    const floating = (el) => {
+      for (let p = el; p && p !== document.body; p = p.parentElement) {
+        const pos = getComputedStyle(p).position;
+        if (pos === "absolute" || pos === "fixed") return true;
+      }
+      return false;
+    };
+    const inMenu = (el) =>
+      !!el.closest('#cm_move_dropdown, .dropdown-menu, [role="menu"], [class*="dropdown"], [class*="menu"], [class*="popover"]') ||
+      floating(el);
+    const ownText = (el) =>
+      normalize(Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" "));
+    const cands = Array.from(document.querySelectorAll("a, li, button, div, span, p, label"))
+      .filter((el) => showing(el) && inMenu(el) && (normalize(el.textContent) === target || ownText(el) === target));
+    const deepest = cands.filter((el) => !cands.some((o) => o !== el && el.contains(o)));
+    if (!deepest.length) return { status: "missing" };
+    // If something else with the same name is showing (such as the sidebar), the menu is the one furthest right
+    deepest.sort((x, y) => y.getBoundingClientRect().left - x.getBoundingClientRect().left);
+    const hit = deepest[0];
+    hit.scrollIntoView({ block: "center" });
+    hit.click();
+    return { status: "clicked", matches: deepest.length, visible: deepest.length, fallback: true };
+  }
 
   // The Move menu was just opened, so its entries are the visible ones
   const visible = matches.filter((el) => el.getClientRects().length > 0);
@@ -843,16 +870,27 @@ const selectFolderInPage = (targetFolderName) => {
     const picked = await page.evaluate(selectFolderInPage, folderName);
 
     if (picked.status === "missing") {
-      const available = await page.evaluate(() =>
-        Array.from(document.querySelectorAll("li.move-contacts-folder[title]")).map((li) => li.getAttribute("title"))
-      );
-      console.log("Folders offered in the move menu:", JSON.stringify(available));
+      const diag = await page.evaluate(() => {
+        const btn = document.querySelector("#cm_move_button");
+        const wrap = btn?.closest(".btn-group, .dropdown, div") || btn?.parentElement;
+        return {
+          titledItems: Array.from(document.querySelectorAll("li.move-contacts-folder[title]")).map((li) => li.getAttribute("title")),
+          menuTexts: Array.from(document.querySelectorAll('#cm_move_dropdown li, .dropdown-menu li, [role="menu"] *'))
+            .filter((el) => el.getClientRects().length > 0 && el.children.length === 0)
+            .map((el) => (el.textContent || "").replace(/\s+/g, " ").trim())
+            .filter(Boolean).slice(0, 60),
+          menuHtml: (wrap?.outerHTML || "").slice(0, 1500)
+        };
+      });
+      console.log("Folders with a title attribute:", JSON.stringify(diag.titledItems));
+      console.log("Visible menu entries:", JSON.stringify(diag.menuTexts));
+      console.log("Move menu HTML:", diag.menuHtml);
       throw new Error(`Could not find move folder "${folderName}". Create it in Vulcan7 first, then re-run.`);
     }
 
     console.log(
       `✅ Clicked folder "${folderName}" in move menu ` +
-      `(${picked.matches} matching entr${picked.matches === 1 ? "y" : "ies"}, ${picked.visible} visible).`
+      `(${picked.matches} matching entr${picked.matches === 1 ? "y" : "ies"}, ${picked.visible} visible${picked.fallback ? ", found by text" : ""}).`
     );
     if (picked.visible > 1) {
       console.warn("⚠️ More than one visible entry has this name and the first was clicked. If contacts land in the wrong folder, give the folders unique names.");
