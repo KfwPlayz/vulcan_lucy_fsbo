@@ -93,7 +93,7 @@ const MOVE_CONTACTS = (process.env.MOVE_CONTACTS || "true").toLowerCase() === "t
 const PHONE_CELL_ID = process.env.PHONE_CELL_ID || "143332"; // account specific column ids
 const EMAIL_CELL_ID = process.env.EMAIL_CELL_ID || "143333";
 const LIST_LABEL = process.env.LIST_LABEL || "FSBO"; // only used in log lines
-const MIN_LIST_PRICE = Number(process.env.MIN_LIST_PRICE || 150000); // leads listed below this are not sent
+const MIN_LIST_PRICE = Number(process.env.MIN_LIST_PRICE || 250000); // leads listed below this are not sent
 const DEBUG_FIELDS = process.env.DEBUG_FIELDS === "1"; // dump labels + phone markup for the first lead
 
 if (!EMAIL || !PASSWORD || !GHL_TOKEN || !GHL_LOCATION_ID) {
@@ -102,7 +102,7 @@ if (!EMAIL || !PASSWORD || !GHL_TOKEN || !GHL_LOCATION_ID) {
 }
 
 // Destination folder. It must already exist in Vulcan7, the script only moves into it.
-const folderName = process.env.FOLDER_NAME || "Moved to GHL";
+const folderName = process.env.FOLDER_NAME || "FSBO Moved to GHL";
 
 // "$249,900" -> 249900. Returns null when the text has no readable number.
 function parsePrice(text) {
